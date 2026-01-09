@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Travel Photo Drip Demo</title>
+  <style>
+    :root{
+      --bg:#0b0c10; --panel:#12131a; --text:#e9e9ee; --muted:#a6a6b3; --line:#242635;
+      --accent:#6ee7ff; --other:#ffcf6e;
+    }
+    body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,"Noto Sans JP",sans-serif;background:var(--bg);color:var(--text);}
+    header{position:sticky;top:0;z-index:10;background:rgba(11,12,16,.92);backdrop-filter:blur(10px);
+      border-bottom:1px solid var(--line);padding:14px 14px 10px;}
+    h1{margin:0;font-size:16px;font-weight:900}
+    .sub{margin:6px 0 0;color:var(--muted);font-size:12px;line-height:1.4}
+    main{max-width:1100px;margin:0 auto;padding:14px;display:grid;gap:12px}
+    .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+    .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+    button{border:1px solid var(--line);background:#171a25;color:var(--text);padding:10px 12px;border-radius:12px;
+      font-weight:700;cursor:pointer}
+    button:hover{border-color:#3a3d55}
+    input[type="file"]{max-width:100%}
+    input[type="text"]{
+      border:1px solid var(--line);background:#0f111a;color:var(--text);
+      padding:10px 12px;border-radius:12px;min-width:160px;outline:none;
+    }
+    input[type="text"]::placeholder{color:#6b6e86}
+    .pill{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:6px 10px;color:var(--muted)}
+    .hint{font-size:12px;color:var(--muted);line-height:1.6;margin:10px 0 0}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:10px}
+    .card{position:relative;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#0f111a}
+    .card img{width:100%;height:150px;object-fit:cover;display:block}
+    .meta{padding:8px 10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap}
+    .tag{font-weight:900}
+    .tag.mine{color:var(--accent)}
+    .tag.other{color:var(--other)}
+    .otherFrame{outline:3px solid rgba(255,207,110,.95); outline-offset:-3px}
+    .badge{position:absolute;top:8px;left:8px;background:rgba(0,0,0,.65);border:1px solid rgba(255,255,255,.15);
+      padding:6px 8px;border-radius:999px;font-size:12px;font-weight:900}
+    .badge.other{color:var(--other)}
+    .badge.mine{color:var(--accent)}
+    .split{display:grid;grid-template-columns:1fr;gap:12px}
+    @media(min-width:900px){ .split{grid-template-columns:460px 1fr} }
+    .label{font-size:12px;color:var(--muted);font-weight:900;margin:0 0 4px}
+    hr{border:0;border-top:1px solid var(--line);margin:10px 0}
+  </style>
+</head>
+<body>
+<header>
+  <h1>旅行写真の “じわじわ共有” デモ</h1>
+  <p class="sub">
+    自分の写真は端末内に保存され、リロードしても残ります。ページを開くたびに他メンバーの写真が少しずつ混ざります（枠とラベルで判別）。
+  </p>
+</header>
+
+<main class="split">
+  <section class="panel">
+    <!-- 自分写真 -->
+    <p class="label">自分の写真（アップロードして保持）</p>
+    <div class="row">
+      <input id="myFiles" type="file" accept="image/*" multiple />
+      <button id="clearMine">自分写真を全削除</button>
+      <span class="pill">自分写真: <b id="minePool">0</b> 枚</span>
+    </div>
+
+    <hr>
+
+    <!-- 他人写真：名前入力 + アップロード -->
+    <p class="label">他人の写真（名前欄＋アップロード）</p>
+    <div class="row">
+      <input id="otherName" type="text" placeholder="例：Aさん / 友達の名前" />
+      <input id="otherFiles" type="file" accept="image/*" multiple />
+      <button id="clearOthers">他人写真を全削除</button>
+      <span class="pill">他人写真プール: <b id="otherPool">0</b> 枚</span>
+    </div>
+
+    <div class="row" style="margin-top:10px">
+      <button id="reset">リセット（混ざりを最初から）</button>
+      <button id="shuffle">並び替え</button>
+      <span class="pill">混ざった他人写真: <b id="mixedCount">0</b> 枚</span>
+    </div>
+
+    <p class="hint">
+      使い方：①自分の写真をアップロード（保存）→ ②他人の名前を入力して他人写真をアップロード（保存）→ ③ページを再読み込みすると、他人写真が少し増えて混ざります。<br/>
+      ※保存はこの端末のブラウザ内（IndexedDB）です。別端末には共有されません。
+    </p>
+  </section>
+
+  <section class="panel">
+    <div class="row" style="justify-content:space-between">
+      <div class="pill">表示: <b id="total">0</b> 枚</div>
+      <div class="pill">自分: <b id="mineN">0</b> / 他人: <b id="otherN">0</b></div>
+    </div>
+    <div id="grid" class="grid"></div>
+  </section>
+</main>
+
+<script>
+/** ============================================
+ * IndexedDB（自分写真 + 他人写真 を保存）
+ * ============================================ */
+const DB_NAME = "drip_demo_db_v2";
+const DB_VERSION = 1;
+const STORE_MINE = "mine";
+const STORE_OTHERS = "others";
+
+function openDB(){
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if(!db.objectStoreNames.contains(STORE_MINE)){
+        db.createObjectStore(STORE_MINE, { keyPath: "id" });
+      }
+      if(!db.objectStoreNames.contains(STORE_OTHERS)){
+        db.createObjectStore(STORE_OTHERS, { keyPath: "id" });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function promisifyRequest(req){
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function withStore(storeName, mode, fn){
+  const db = await openDB();
+  const tx = db.transaction(storeName, mode);
+  const store = tx.objectStore(storeName);
+  const result = await fn(store);
+  await new Promise((res, rej) => {
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+  });
+  db.close();
+  return result;
+}
+
+async function listKeys(storeName){
+  return withStore(storeName, "readonly", async (store) => {
+    const keys = await promisifyRequest(store.getAllKeys());
+    return keys || [];
+  });
+}
+
+async function getById(storeName, id){
+  return withStore(storeName, "readonly", async (store) => {
+    return await promisifyRequest(store.get(id));
+  });
+}
+
+async function putRow(storeName, row){
+  return withStore(storeName, "readwrite", async (store) => {
+    store.put(row);
+  });
+}
+
+async function clearStore(storeName){
+  return withStore(storeName, "readwrite", async (store) => {
+    store.clear();
+  });
+}
+
+/** ============================================
+ * localStorage（混ざり進行 & 他人順序）
+ * ============================================ */
+const LS_MIXED = "drip_mixed_count_v3";
+const LS_OTHER_ORDER = "drip_other_order_v3";
+
+function loadMixedCount(){
+  const n = parseInt(localStorage.getItem(LS_MIXED) || "0", 10);
+  return Number.isFinite(n) ? n : 0;
+}
+function saveMixedCount(n){ localStorage.setItem(LS_MIXED, String(n)); }
+
+function loadOrder(){
+  try{ return JSON.parse(localStorage.getItem(LS_OTHER_ORDER) || "[]"); }
+  catch{ return []; }
+}
+function saveOrder(arr){ localStorage.setItem(LS_OTHER_ORDER, JSON.stringify(arr)); }
+
+function clamp(n,a,b){ return Math.max(a, Math.min(b, n)); }
+function dripAmount(){ return 1 + Math.floor(Math.random() * 2); } // 1〜2
+
+function shuffleArray(arr){
+  const a = arr.slice();
+  for(let i=a.length-1;i>0;i--){
+    const j = Math.floor(Math.random()*(i+1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+async function ensureOtherOrderMatchesDB(){
+  const ids = await listKeys(STORE_OTHERS);
+  const idSet = new Set(ids);
+
+  let order = loadOrder().filter(id => idSet.has(id));
+  for(const id of ids){
+    if(!order.includes(id)) order.push(id);
+  }
+
+  // 不整合 or 初回ならシャッフルして固定
+  const stored = loadOrder();
+  if(stored.length !== ids.length || stored.length === 0){
+    order = shuffleArray(ids);
+    saveOrder(order);
+    saveMixedCount(0);
+  }else{
+    saveOrder(order);
+  }
+  return { ids, order };
+}
+
+async function stepDripCap(){
+  const { ids } = await ensureOtherOrderMatchesDB();
+  const max = ids.length;
+  const current = loadMixedCount();
+  const next = clamp(current + dripAmount(), 0, max);
+  saveMixedCount(next);
+}
+
+/** ============================================
+ * UI / 描画
+ * ============================================ */
+const elMyFiles = document.getElementById("myFiles");
+const elOtherFiles = document.getElementById("otherFiles");
+const elOtherName = document.getElementById("otherName");
+
+const elGrid = document.getElementById("grid");
+const elMixedCount = document.getElementById("mixedCount");
+const elTotal = document.getElementById("total");
+const elMineN = document.getElementById("mineN");
+const elOtherN = document.getElementById("otherN");
+const elOtherPool = document.getElementById("otherPool");
+const elMinePool = document.getElementById("minePool");
+
+let mineObjUrls = [];   // 表示用URL（revoke）
+let otherObjUrls = [];  // 表示用URL（revoke）
+let shuffledView = false;
+
+function escapeHtml(s){
+  return String(s)
+    .replaceAll("&","&amp;")
+    .replaceAll("<","&lt;")
+    .replaceAll(">","&gt;")
+    .replaceAll('"',"&quot;")
+    .replaceAll("'","&#039;");
+}
+
+function revokeUrls(arr){
+  for(const u of arr) URL.revokeObjectURL(u);
+  arr.length = 0;
+}
+
+async function refreshPoolCounts(){
+  const mineIds = await listKeys(STORE_MINE);
+  const otherIds = await listKeys(STORE_OTHERS);
+  elMinePool.textContent = String(mineIds.length);
+  elOtherPool.textContent = String(otherIds.length);
+}
+
+async function buildMineForView(){
+  revokeUrls(mineObjUrls);
+
+  const ids = await listKeys(STORE_MINE);
+  const out = [];
+  for(const id of ids){
+    const row = await getById(STORE_MINE, id);
+    if(!row || !row.blob) continue;
+    const url = URL.createObjectURL(row.blob);
+    mineObjUrls.push(url);
+    out.push({ url, note: row.meta?.name || "" });
+  }
+  return out;
+}
+
+async function buildMixedOthersForView(){
+  revokeUrls(otherObjUrls);
+
+  const { order } = await ensureOtherOrderMatchesDB();
+  const n = clamp(loadMixedCount(), 0, order.length);
+  const take = order.slice(0, n);
+
+  const out = [];
+  for(const id of take){
+    const row = await getById(STORE_OTHERS, id);
+    if(!row || !row.blob) continue;
+    const url = URL.createObjectURL(row.blob);
+    otherObjUrls.push(url);
+
+    const meta = row.meta || {};
+    out.push({
+      url,
+      who: meta.who || "メンバー",
+      note: meta.name || ""
+    });
+  }
+  return out;
+}
+
+function render(items){
+  elGrid.innerHTML = "";
+  let mineCount = 0, otherCount = 0;
+
+  for(const it of items){
+    if(it.kind==="mine") mineCount++; else otherCount++;
+
+    const card = document.createElement("div");
+    card.className = "card" + (it.kind==="other" ? " otherFrame" : "");
+
+    const img = document.createElement("img");
+    img.src = it.src;
+    img.alt = it.note || "";
+
+    const badge = document.createElement("div");
+    badge.className = "badge " + it.kind;
+    badge.textContent = (it.kind==="mine") ? "自分" : `${it.who}の写真`;
+
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.innerHTML = `
+      <span class="tag ${it.kind}">${it.kind==="mine" ? "MY" : "MIXED"}</span>
+      <span>${escapeHtml(it.note || "")}</span>
+    `;
+
+    card.appendChild(img);
+    card.appendChild(badge);
+    card.appendChild(meta);
+    elGrid.appendChild(card);
+  }
+
+  elMixedCount.textContent = String(loadMixedCount());
+  elTotal.textContent = String(items.length);
+  elMineN.textContent = String(mineCount);
+  elOtherN.textContent = String(otherCount);
+}
+
+function mixPresentation(mineItems, otherItems){
+  const items = [];
+
+  for(const p of mineItems){
+    items.push({ kind:"mine", src:p.url, who:"自分", note:p.note });
+  }
+  for(const o of otherItems){
+    items.push({ kind:"other", src:o.url, who:o.who, note:o.note });
+  }
+
+  if(shuffledView){
+    for(let i=items.length-1;i>0;i--){
+      const j = Math.floor(Math.random()*(i+1));
+      [items[i], items[j]] = [items[j], items[i]];
+    }
+    return items;
+  }
+
+  // “紛れる”：自分の間に他人を散らす
+  const mine = items.filter(x=>x.kind==="mine");
+  const other = items.filter(x=>x.kind==="other");
+  const merged = [];
+  let oi = 0;
+  for(let i=0;i<mine.length;i++){
+    merged.push(mine[i]);
+    if(oi < other.length && Math.random() < 0.6) merged.push(other[oi++]);
+  }
+  while(oi < other.length){
+    const pos = Math.floor(Math.random()*(merged.length+1));
+    merged.splice(pos,0,other[oi++]);
+  }
+  return merged;
+}
+
+async function refreshView(){
+  await refreshPoolCounts();
+  const mineItems = await buildMineForView();
+  const otherItems = await buildMixedOthersForView();
+  const presented = mixPresentation(mineItems, otherItems);
+  render(presented);
+}
+
+/** ============================================
+ * 起動：開くたびに drip
+ * ============================================ */
+(async function boot(){
+  await stepDripCap();
+  await refreshView();
+})();
+
+/** ============================================
+ * イベント：自分写真アップロード（保存）
+ * ============================================ */
+elMyFiles.addEventListener("change", async () => {
+  const files = Array.from(elMyFiles.files || []);
+  if(files.length === 0) return;
+
+  for(let i=0;i<files.length;i++){
+    const f = files[i];
+    const id = crypto.randomUUID ? crypto.randomUUID() : (Date.now() + "_m_" + i + "_" + Math.random().toString(16).slice(2));
+    await putRow(STORE_MINE, { id, blob: f, meta: { name: f.name }, createdAt: Date.now() });
+  }
+
+  elMyFiles.value = "";
+  await refreshView();
+});
+
+document.getElementById("clearMine").addEventListener("click", async () => {
+  await clearStore(STORE_MINE);
+  await refreshView();
+});
+
+/** ============================================
+ * イベント：他人写真アップロード（名前入力）
+ * ============================================ */
+elOtherFiles.addEventListener("change", async () => {
+  const files = Array.from(elOtherFiles.files || []);
+  if(files.length === 0) return;
+
+  const who = (elOtherName.value || "").trim();
+  if(!who){
+    alert("他人の名前を入力してからアップロードしてください（例：Aさん）");
+    elOtherFiles.value = "";
+    elOtherName.focus();
+    return;
+  }
+
+  for(let i=0;i<files.length;i++){
+    const f = files[i];
+    const id = crypto.randomUUID ? crypto.randomUUID() : (Date.now() + "_o_" + i + "_" + Math.random().toString(16).slice(2));
+    await putRow(STORE_OTHERS, { id, blob: f, meta: { who, name: f.name }, createdAt: Date.now() });
+  }
+
+  // 他人プールが増えたら、順序が未登録分を含むよう整合させる（既存の順序は維持）
+  await ensureOtherOrderMatchesDB();
+
+  elOtherFiles.value = "";
+  await refreshView();
+});
+
+document.getElementById("clearOthers").addEventListener("click", async () => {
+  await clearStore(STORE_OTHERS);
+  saveOrder([]);
+  saveMixedCount(0);
+  await refreshView();
+});
+
+/** ============================================
+ * その他UI
+ * ============================================ */
+document.getElementById("reset").addEventListener("click", async () => {
+  saveMixedCount(0);
+  await refreshView();
+});
+
+document.getElementById("shuffle").addEventListener("click", async () => {
+  shuffledView = !shuffledView;
+  await refreshView();
+});
+
+window.addEventListener("beforeunload", () => {
+  revokeUrls(mineObjUrls);
+  revokeUrls(otherObjUrls);
+});
+</script>
+</body>
+</html>
